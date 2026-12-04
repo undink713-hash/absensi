@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8"> 
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"> 
+    <title>Absensi GPS Guru - SDN 1 LALOBITAI</title>
+    <style> 
+        body { font-family: Arial, sans-serif; padding: 20px; background-color: #686869; } 
+        .container { max-width: 400px; margin: auto; background: #eef2f6; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px #1e3a8a; } 
+        h2, p.subtitle { text-align: center; }
+        
+        .form-group { margin-bottom: 15px; text-align: left; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 14px; color: #333; }
+        input[type="text"], select, textarea { 
+            width: 100%; padding: 10px; border: 1px solid black; border-radius: 5px; 
+            box-sizing: border-box; font-size: 14px; background-color: #ffffff;
+        }
+        input[readonly], select:disabled { background-color: #e9ecef; color: #495057; font-weight: bold; }
+        
+        button { background-color: #1d4ed8; color: white; border: none; padding: 12px 20px; font-size: 16px; border-radius: 5px; cursor: pointer; width: 100%; margin-top: 10px; } 
+        button:disabled { background-color: #cccccc; cursor: not-allowed; } 
+        .status { margin-top: 15px; font-weight: bold; padding: 10px; border-radius: 5px; text-align: center; font-size: 14px; } 
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; } 
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; } 
+        .info { background-color: #e2e3e5; color: #383d41; }
+    </style> 
+</head> 
+<body> 
+
+<div class="container"> 
+    <h2>Absen Online SDN 1 LALOBITAI</h2> 
+    <p class="subtitle" style="font-size: 13px; color: #555;">Pastikan Lokasi HP Anda aktif dan beri izin akses lokasi.</p> 
+    
+    <div class="form-group">
+        <label for="namaGuru">Pilih Nama Guru / Tendik:</label>
+        <select id="namaGuru" onchange="isiJabatanOtomatis()">
+            <option value="">-- Pilih Nama Anda --</option>
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="jabatan">Status Kepegawaian:</label>
+        <input type="text" id="jabatan" readonly placeholder="Otomatis terisi saat nama dipilih">
+    </div>
+
+    <div class="form-group">
+        <label for="statusKehadiran">Keterangan Kehadiran:</label>
+        <select id="statusKehadiran" onchange="aturTampilanForm()">
+            <option value="Hadir">Hadir</option>
+            <option value="Izin">Izin</option>
+        </select>
+    </div>
+
+    <div class="form-group" id="grupJenisAbsen">
+        <label for="jenisAbsen">Jenis Absen:</label>
+        <select id="jenisAbsen">
+            <option value="Absen Masuk">Absen Masuk</option>
+            <option value="Absen Pulang">Absen Pulang</option>
+        </select>
+    </div>
+
+    <div class="form-group" id="grupAlasan" style="display: none;">
+        <label for="alasanIzin">Alasan Izin:</label>
+        <textarea id="alasanIzin" rows="2" placeholder="Alasan Izin... "></textarea>
+    </div>
+
+    
+     <!-- TAMBAHAN: Bagian Tempat Tanda Tangan -->
+    <div class="form-group" id="grupTandaTangan">
+        <label for="canvasTandaTangan">Tanda Tangan:</label>
+        <div style="border: 1px solid #ccc; border-radius: 5px; background: #fff; text-align: center; padding: 5px;">
+            <canvas id="canvasTandaTangan" width="280" height="140" style="touch-action: none; width: 100%; max-width: 300px; height: 140px; cursor: crosshair;"></canvas>
+        </div>
+        <button type="button" onclick="hapusTandaTangan()" style="margin-top: 5px; padding: 5px 10px; font-size: 12px; background-color: #dc3545; color: white; border: none; border-radius: 4px; cursor: pointer;">Hapus Tanda Tangan</button>
+    </div>
+    <!-- AKHIR TAMBAHAN -->
+
+    <button id="btnAbsen" onclick="prosesAbsensi()">Kirim Absen Kehadiran</button> 
+    
+    <div id="textStatus" class="status info">Menunggu verifikasi lokasi...</div> 
+    <p id="koordinatGuru" style="font-size: 12px; color: #666; text-align: center;"></p>
+    <p id="infoDevice" style="font-size: 11px; color: #888; text-align: center;"></p>
+</div>
+
+ 
+
+<script>
+
+       const canvas = document.getElementById('canvasTandaTangan');
+    const ctx = canvas.getContext('2d');
+    let sedangMenggambar = false;
+    let sudahTandaTangan = false;
+
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#000';
+
+    function getPosisi(e) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
+    }
+
+    function mulaiGambar(e) {
+        sedangMenggambar = true;
+        sudahTandaTangan = true;
+        const pos = getPosisi(e);
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+        e.preventDefault();
+    }
+
+    function gambar(e) {
+        if (!sedangMenggambar) return;
+        const pos = getPosisi(e);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+        e.preventDefault();
+    }
+
+    function berhentiGambar() {
+        sedangMenggambar = false;
+    }
+
+    canvas.addEventListener('mousedown', mulaiGambar);
+    canvas.addEventListener('mousemove', gambar);
+    canvas.addEventListener('mouseup', berhentiGambar);
+    canvas.addEventListener('mouseout', berhentiGambar);
+
+    canvas.addEventListener('touchstart', mulaiGambar, { passive: false });
+    canvas.addEventListener('touchmove', gambar, { passive: false });
+    canvas.addEventListener('touchend', berhentiGambar);
+
+    function hapusTandaTangan() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        sudahTandaTangan = false;
+    }
+
+    const LAT_SEKOLAH = -3.9823880; 
+    const LON_SEKOLAH = 122.0789038; 
+    const RADIUS_MAKSIMAL_METER = 50; 
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwx0WvzVjb1mlUn_97xlVl_7LYYpyfIvlDfBRlqxzIODe7wmllIfP07I8aoRA13wlWr4g/exec";
+
+    const DATA_PEGAWAI = [
+        { nama: "TINA,S.Pd.", jabatan: "Kepala Sekolah" },
+        { nama: "BIO,S.Pd", jabatan: "Guru-Kelas 1" },
+        { nama: "SAKULALO,S.Pd", jabatan: "Guru-Kelas 2" },
+        { nama: "BIO LEKO,S.Pd", jabatan: "Guru-Kelas 3" },
+        { nama: "BIO MBONGASI,S.Pd", jabatan: "Guru-Kelas 4" },
+        { nama: "WUTO,S.Pd", jabatan: "Guru-Kelas 5" },
+        { nama: "MORE,S.Pd", jabatan: "Guru-Kelas 6" },
+        { nama: "TIE,S.Pd", jabatan: "Guru-AGAMA" },
+        { nama: "MABURAKO,S.Pd", jabatan: "Guru-MULOK" }
+    ];
+
+    function dapatkanDeviceID() {
+        let devId = localStorage.getItem('sdn1_meraka_device_id');
+        if (!devId) {
+            const acak = Math.random().toString(36).substring(2, 8).toUpperCase();
+            const waktu = Date.now().toString(36).toUpperCase().slice(-4);
+            devId = `HP-${acak}${waktu}`;
+            localStorage.setItem('sdn1_meraka_device_id', devId);
+        }
+        return devId;
+    }
+
+    window.onload = function() {
+        const deviceId = dapatkanDeviceID();
+        document.getElementById('infoDevice').innerText = `ID Perangkat: ${deviceId}`;
+
+        const selectNama = document.getElementById('namaGuru');
+        DATA_PEGAWAI.forEach((pegawai, index) => {
+            const option = document.createElement('option');
+            option.value = index;
+            option.text = pegawai.nama;
+            selectNama.appendChild(option);
+        });
+
+        const indexTerkunci = localStorage.getItem('sdn1_meraka_locked_user');
+        if (indexTerkunci !== null && DATA_PEGAWAI[indexTerkunci]) {
+            selectNama.value = indexTerkunci;
+            selectNama.disabled = true;
+            isiJabatanOtomatis();
+        }
+
+        const jamSekarang = new Date().getHours();
+        const selectJenis = document.getElementById('jenisAbsen');
+        selectJenis.value = (jamSekarang >= 12) ? "Absen Pulang" : "Absen Masuk";
+    };
+
+    function isiJabatanOtomatis() {
+        const indexTerpilih = document.getElementById('namaGuru').value;
+        document.getElementById('jabatan').value = (indexTerpilih !== "") ? DATA_PEGAWAI[indexTerpilih].jabatan : "";
+    }
+
+    function aturTampilanForm() {
+        const status = document.getElementById('statusKehadiran').value;
+        document.getElementById('grupAlasan').style.display = (status === 'Izin') ? 'block' : 'none';
+        document.getElementById('grupJenisAbsen').style.display = (status === 'Izin') ? 'none' : 'block';
+    }
+    function prosesAbsensi() { 
+        const indexTerpilih = document.getElementById('namaGuru').value;
+        const statusKehadiran = document.getElementById('statusKehadiran').value;
+        const jenisAbsen = (statusKehadiran === "Hadir") ? document.getElementById('jenisAbsen').value : "-";
+        const alasan = document.getElementById('alasanIzin').value.trim();
+        const btn = document.getElementById('btnAbsen'); 
+        const statusDiv = document.getElementById('textStatus'); 
+        
+        if (indexTerpilih === "") {
+            statusDiv.className = "status error";
+            statusDiv.innerText = "Harap pilih Nama Anda terlebih dahulu!";
+            return;
+        }
+
+        const nama = DATA_PEGAWAI[indexTerpilih].nama;
+        const jabatan = DATA_PEGAWAI[indexTerpilih].jabatan;
+
+        if (statusKehadiran === "Izin" && alasan === "") {
+            statusDiv.className = "status error";
+            statusDiv.innerText = "Harap tuliskan alasan izin Anda!";
+            return;
+        }
+
+        if (!sudahTandaTangan) {
+            statusDiv.className = "status error";
+            statusDiv.innerText = "Harap isi tanda tangan Anda terlebih dahulu!";
+            return;
+        }
+
+        btn.disabled = true; 
+        statusDiv.className = "status info"; 
+        statusDiv.innerText = "Mengambil lokasi GPS Anda..."; 
+        
+        if (navigator.geolocation) { 
+            navigator.geolocation.getCurrentPosition( 
+                (position) => { 
+                    const latGuru = position.coords.latitude; 
+                    const lonGuru = position.coords.longitude; 
+                    document.getElementById('koordinatGuru').innerText = `Lokasi Anda: ${latGuru.toFixed(6)}, ${lonGuru.toFixed(6)}`; 
+                    const jarak = hitungJarakHaversine(latGuru, lonGuru, LAT_SEKOLAH, LON_SEKOLAH);
+                    
+                    if (statusKehadiran === "Izin") {
+                        simpanKeGoogleSheets(indexTerpilih, nama, jabatan, statusKehadiran, jenisAbsen, alasan, latGuru, lonGuru, jarak);
+                    } else if (jarak <= RADIUS_MAKSIMAL_METER) { 
+                        simpanKeGoogleSheets(indexTerpilih, nama, jabatan, statusKehadiran, jenisAbsen, "-", latGuru, lonGuru, jarak);
+                    } else { 
+                        statusDiv.className = "status error"; 
+                        statusDiv.innerText = `${jenisAbsen} Ditolak! Anda berada ${Math.round(jarak)} meter di luar radius sekolah.`; 
+                        btn.disabled = false; 
+                    } 
+                }, 
+                (error) => { 
+                    statusDiv.className = "status error"; 
+                    statusDiv.innerText = "Gagal mengambil lokasi. Pastikan GPS aktif."; 
+                    btn.disabled = false; 
+                }, 
+                { enableHighAccuracy: true, timeout: 10000 } 
+            ); 
+        } else { 
+            statusDiv.className = "status error"; 
+            statusDiv.innerText = "Browser Anda tidak mendukung deteksi lokasi."; 
+            btn.disabled = false;
+        } 
+    } 
+
+    function hitungJarakHaversine(lat1, lon1, lat2, lon2) { 
+        const R = 6371e3; 
+        const phi1 = lat1 * Math.PI / 180; 
+        const phi2 = lat2 * Math.PI / 180; 
+        const deltaPhi = (lat2 - lat1) * Math.PI / 180; 
+        const deltaLambda = (lon2 - lon1) * Math.PI / 180; 
+        const a = Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) + Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2); 
+        return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))); 
+    } 
+
+    function simpanKeGoogleSheets(indexTerpilih, nama, jabatan, status, jenisAbsen, alasan, lat, lon, jarak) { 
+        const statusDiv = document.getElementById('textStatus');
+        const btn = document.getElementById('btnAbsen');
+        const deviceId = dapatkanDeviceID();
+        const gambarTtd = document.getElementById('canvasTandaTangan').toDataURL('image/png');
+
+        statusDiv.className = "status info";
+        statusDiv.innerText = "Memverifikasi perangkat & menyimpan data...";
+
+        const sekarang = new Date();
+        const dataAbsen = {
+            tanggal: sekarang.toLocaleDateString('id-ID', { timeZone: 'Asia/Makassar' }),
+            waktu: sekarang.toLocaleString('id-ID', { timeZone: 'Asia/Makassar' }),
+            nama: nama,
+            jabatan: jabatan,
+            status: status,
+            jenisAbsen: jenisAbsen,
+            alasan: alasan,
+            koordinat: `${lat.toFixed(6)}, ${lon.toFixed(6)}`,
+            jarakMeter: Math.round(jarak),
+            deviceId: deviceId,
+            tandaTangan: gambarTtd
+        };
+
+        fetch(SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(dataAbsen)
+        })
+        .then(response => response.json())
+        .then(hasil => {
+            if (hasil.status === "sukses") {
+                localStorage.setItem('sdn1_meraka_locked_user', indexTerpilih);
+                document.getElementById('namaGuru').disabled = true;
+                statusDiv.className = "status success";
+                statusDiv.innerText = (status === "Izin") 
+                    ? `Laporan Izin untuk ${nama} berhasil tersimpan!` 
+                    : `${jenisAbsen} Berhasil! Data ${nama} (${Math.round(jarak)}m) tersimpan.`;
+            } else {
+                statusDiv.className = "status error";
+                statusDiv.innerText = hasil.pesan;
+                btn.disabled = false;
+            }
+        })
+        .catch((error) => {
+            statusDiv.className = "status error";
+            statusDiv.innerText = "Gagal terhubung ke server. Pastikan koneksi stabil.";
+            btn.disabled = false;
+        });
+    }
+
+</script> 
+</body>
+</html>
